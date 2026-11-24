@@ -2,18 +2,10 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 )
-
-func getContact(w http.ResponseWriter, r *http.Request) {
-	fmt.Fprintf(w, "Get Contact")
-}
-
-func addContact(w http.ResponseWriter, r *http.Request) {
-	fmt.Fprintf(w, "Add Contact")
-}
 
 func editContact(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Edit Contact")
@@ -24,8 +16,11 @@ func deleteContact(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
 	if err := run(); err != nil {
-		log.Fatal(err)
+		slog.Error("server stopped", "error", err)
+		os.Exit(1)
 	}
 }
 
@@ -41,12 +36,15 @@ func run() error {
 	}
 	defer db.Close()
 
-	http.HandleFunc("/", getContact)
-	http.HandleFunc("/add", addContact)
-	http.HandleFunc("/edit", editContact)
-	http.HandleFunc("/delete", deleteContact)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /livez", livez)
+	mux.HandleFunc("GET /readyz", readyz(db))
+	mux.HandleFunc("GET /api/contacts", listContacts(db))
+	mux.HandleFunc("POST /api/contacts", createContact(db))
+	mux.HandleFunc("/edit", editContact)
+	mux.HandleFunc("/delete", deleteContact)
 
 	addr := "127.0.0.1:8080"
-	log.Printf("Starting CRM on %s with database %s", addr, dbPath)
-	return http.ListenAndServe(addr, nil)
+	slog.Info("starting CRM", "addr", addr, "database", dbPath)
+	return http.ListenAndServe(addr, logRequests(mux))
 }
