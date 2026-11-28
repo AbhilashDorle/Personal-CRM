@@ -30,7 +30,7 @@ function initials(name) {
   return name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
 }
 
-function ContactTable({ contacts, today }) {
+function ContactTable({ contacts, today, onEdit, onDelete, deleting }) {
   const [expanded, setExpanded] = useState(null)
   return (
     <table className="contacts-table" aria-label="Contact directory">
@@ -54,6 +54,10 @@ function ContactTable({ contacts, today }) {
               <div><dt>Last reached out</dt><dd>{displayDate(c.date_reached_out_on)}</dd></div>
               <div className="notes"><dt>Notes</dt><dd>{c.notes || 'No notes added.'}</dd></div>
             </dl>
+            <div className="contact-actions">
+              <button className="text-button" disabled={deleting} onClick={() => onEdit(c)}>Edit contact</button>
+              <button className="text-button danger" disabled={deleting} onClick={() => onDelete(c)}>Delete contact</button>
+            </div>
           </td></tr>}
         </Fragment>
       ))}</tbody>
@@ -74,6 +78,8 @@ export default function App() {
   const [revision, setRevision] = useState(0)
   const [view, setView] = useState('all')
   const [search, setSearch] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [now, setNow] = useState(() => new Date())
@@ -110,6 +116,21 @@ export default function App() {
   function refresh() {
     setLoadError(false)
     setRevision(n => n + 1)
+  }
+
+  async function remove(contact) {
+    if (deleting || !window.confirm(`Delete ${contact.name} permanently?`)) return
+    setDeleting(true)
+    try {
+      const response = await fetch(`/api/contacts/${contact.id}`, { method: 'DELETE' })
+      if (!response.ok && response.status !== 404) throw new Error()
+      setNotice(response.ok ? `Deleted ${contact.name}.` : 'Contact was already removed.')
+      refresh()
+    } catch {
+      setNotice('Could not confirm deletion. Refresh the directory before retrying.')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   function saved(contact) {
@@ -150,13 +171,13 @@ export default function App() {
             </div>
             <div className="actions">
               <label className="search"><Icon name="search"/><input type="search" aria-label="Search contacts" placeholder="Search contacts" value={search} onChange={e => setSearch(e.target.value)}/></label>
-              <button className="primary" onClick={() => setDrawerOpen(true)}><Icon name="plus"/>New contact</button>
+              <button className="primary" onClick={() => { setEditing(null); setDrawerOpen(true) }}><Icon name="plus"/>New contact</button>
             </div>
           </div>
 
           {loadError ? <div className="empty" role="alert"><h2>Directory unavailable</h2><p>Check that the Go service is running, then try again.</p><button className="text-button" onClick={refresh}>Try again</button></div>
             : contacts === null ? <div className="empty" role="status">Loading contacts…</div>
-            : visible.length ? <ContactTable contacts={visible} today={today}/>
+            : visible.length ? <ContactTable contacts={visible} today={today} deleting={deleting} onDelete={remove} onEdit={c => { setEditing(c); setDrawerOpen(true) }}/>
             : <div className="empty">
               <span className="empty-icon"><Icon name={query ? 'search' : view === 'due' ? 'clock' : 'people'}/></span>
               <h2>{query ? 'No matching contacts' : view === 'due' ? 'No follow-ups due' : 'No contacts yet'}</h2>
@@ -165,7 +186,7 @@ export default function App() {
             </div>}
         </section>
       </main>
-      <NewContactDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={saved}/>
+      <NewContactDrawer key={editing?.id ?? 'new'} existing={editing} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={saved}/>
       <div role="status" className={notice ? 'notice visible' : 'notice'}>{notice}</div>
     </>
   )

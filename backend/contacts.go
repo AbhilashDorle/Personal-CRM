@@ -88,7 +88,7 @@ func (c *ContactInput) validate() error {
 	return nil
 }
 
-func createContact(db *sql.DB) http.HandlerFunc {
+func saveContact(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		const maxBodyBytes = 64 * 1024
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
@@ -112,27 +112,52 @@ func createContact(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		const query = `
+		query := `
 			INSERT INTO contacts
 				(name, email, company, date_reached_out_on, date_follow_up_on, notes)
 			VALUES (?, ?, ?, ?, ?, ?)
 			RETURNING id
 		`
 		contact := Contact{ContactInput: input}
-		err = db.QueryRowContext(r.Context(), query,
-			input.Name, input.Email, input.Company,
-			input.DateReachedOutOn, input.DateFollowUpOn, input.Notes,
-		).Scan(&contact.ID)
+		args := []any{input.Name, input.Email, input.Company, input.DateReachedOutOn, input.DateFollowUpOn, input.Notes}
+		status := http.StatusCreated
+		if r.Method == http.MethodPut {
+			query = `UPDATE contacts SET name=?, email=?, company=?, date_reached_out_on=?, date_follow_up_on=?, notes=? WHERE id=? RETURNING id`
+			args = append(args, r.PathValue("id"))
+			status = http.StatusOK
+		}
+		err = db.QueryRowContext(r.Context(), query, args...).Scan(&contact.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "contact no longer exists", http.StatusNotFound)
+			return
+		}
 		if err != nil {
-			slog.Error("create contact failed", "error", err)
+			slog.Error("save contact failed", "error", err)
 			http.Error(w, "could not save contact", http.StatusInternalServerError)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
+		w.WriteHeader(status)
 		if err := json.NewEncoder(w).Encode(contact); err != nil {
 			slog.Warn("could not send created contact", "error", err)
 		}
+	}
+}
+
+func deleteContact(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var id int64
+		err := db.QueryRowContext(r.Context(), "DELETE FROM contacts WHERE id=? RETURNING id", r.PathValue("id")).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "contact no longer exists", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			slog.Error("delete contact failed", "error", err)
+			http.Error(w, "could not delete contact", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
