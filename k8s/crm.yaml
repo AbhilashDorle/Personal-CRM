@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: crm-data
+  namespace: crm
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crm
+  namespace: crm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: personal-crm
+  template:
+    metadata:
+      labels:
+        app: personal-crm
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: crm
+          image: docker.io/library/personal-crm:lab-2.3
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: crm-data
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crm
+  namespace: crm
+spec:
+  type: ClusterIP
+  selector:
+    app: personal-crm
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
