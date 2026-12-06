@@ -63,4 +63,3 @@ The Deployment runs in the `crm` namespace. The `crm-data` persistent volume cla
 | Resource use | During a short contact-list workload, sampled pod CPU went from 1 to 5 to 1 millicore across idle, load, and cooldown. Memory went from 5 to 6 to 6 MiB. These are observations from one run. |
 
 The Go service writes structured JSON request logs with route, method, HTTP status, and duration in microseconds. The lab used these logs and Kubernetes Metrics Server for the CRM exercises. Prometheus monitors a separate counter app. Dashboard and alerting work is deferred to a future Wealthfolio deployment. The next CRM milestone is to document a reusable onboarding pattern and try it with the counter app.
- s
